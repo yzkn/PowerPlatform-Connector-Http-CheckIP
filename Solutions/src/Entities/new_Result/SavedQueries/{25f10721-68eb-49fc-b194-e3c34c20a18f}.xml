@@ -1,0 +1,44 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<savedqueries xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <savedquery>
+    <IsCustomizable>1</IsCustomizable>
+    <CanBeDeleted>0</CanBeDeleted>
+    <isquickfindquery>1</isquickfindquery>
+    <isprivate>0</isprivate>
+    <isdefault>1</isdefault>
+    <savedqueryid>{25f10721-68eb-49fc-b194-e3c34c20a18f}</savedqueryid>
+    <layoutxml>
+      <grid name="resultset" jump="new_id" select="1" icon="1" preview="1">
+        <row name="result" id="new_resultid">
+          <cell name="new_id" width="300" />
+          <cell name="createdon" width="125" />
+          <cell name="new_flownumber" width="127" />
+          <cell name="new_ipaddress" width="108" />
+        </row>
+      </grid>
+    </layoutxml>
+    <querytype>4</querytype>
+    <fetchxml>
+      <fetch version="1.0" mapping="logical">
+        <entity name="new_result">
+          <attribute name="new_resultid" />
+          <attribute name="new_id" />
+          <attribute name="createdon" />
+          <order attribute="new_id" descending="false" />
+          <filter type="and">
+            <condition attribute="statecode" operator="eq" value="0" />
+          </filter>
+          <filter type="or" isquickfindfields="1">
+            <condition attribute="new_id" operator="like" value="{0}" />
+          </filter>
+          <attribute name="new_flownumber" />
+          <attribute name="new_ipaddress" />
+        </entity>
+      </fetch>
+    </fetchxml>
+    <IntroducedVersion>1.0</IntroducedVersion>
+    <LocalizedNames>
+      <LocalizedName description="アクティブなResultsの簡易検索" languagecode="1041" />
+    </LocalizedNames>
+  </savedquery>
+</savedqueries>

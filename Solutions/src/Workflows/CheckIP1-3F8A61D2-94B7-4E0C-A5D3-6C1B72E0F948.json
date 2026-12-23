@@ -1,0 +1,320 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedcommondataserviceforapps_0c470"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "manual": {
+          "type": "Request",
+          "kind": "Button",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "title": "番号",
+                  "type": "number",
+                  "x-ms-dynamically-added": true,
+                  "description": "並行して呼び出すときの番号 (FlowNumber に記録する)",
+                  "x-ms-content-hint": "NUMBER"
+                }
+              },
+              "required": [
+                "number"
+              ]
+            }
+          }
+        }
+      },
+      "actions": {
+        "HTTP": {
+          "runAfter": {},
+          "type": "Http",
+          "limit": {
+            "timeout": "PT30S"
+          },
+          "inputs": {
+            "method": "GET",
+            "uri": "https://checkip.amazonaws.com/"
+          }
+        },
+        "HTTP の失敗": {
+          "runAfter": {
+            "HTTP": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "type": "Scope",
+          "actions": {
+            "取得の失敗を応答する": {
+              "runAfter": {},
+              "type": "Response",
+              "kind": "PowerApp",
+              "inputs": {
+                "statusCode": 400,
+                "body": {
+                  "ip": "",
+                  "message": "送信元 IP アドレスを取得できませんでした。"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ip": {
+                      "title": "ip",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "message": {
+                      "title": "message",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "取得の失敗で終了する": {
+              "runAfter": {
+                "取得の失敗を応答する": [
+                  "Succeeded",
+                  "Failed",
+                  "Skipped",
+                  "TimedOut"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "送信元 IP アドレスを取得できませんでした。"
+                }
+              }
+            }
+          }
+        },
+        "送信元 IP アドレス": {
+          "runAfter": {
+            "HTTP": [
+              "Succeeded"
+            ]
+          },
+          "type": "Compose",
+          "inputs": "@trim(string(body('HTTP')))"
+        },
+        "IP アドレスの形式の確認": {
+          "runAfter": {
+            "送信元 IP アドレス": [
+              "Succeeded"
+            ]
+          },
+          "type": "If",
+          "expression": {
+            "or": [
+              {
+                "greater": [
+                  "@length(outputs('送信元 IP アドレス'))",
+                  45
+                ]
+              },
+              {
+                "equals": [
+                  "@or(contains(outputs('送信元 IP アドレス'), '.'), contains(outputs('送信元 IP アドレス'), ':'))",
+                  false
+                ]
+              },
+              {
+                "contains": [
+                  "@outputs('送信元 IP アドレス')",
+                  "<"
+                ]
+              }
+            ]
+          },
+          "actions": {
+            "形式の誤りを応答する": {
+              "runAfter": {},
+              "type": "Response",
+              "kind": "PowerApp",
+              "inputs": {
+                "statusCode": 400,
+                "body": {
+                  "ip": "",
+                  "message": "取得した内容が IP アドレスではありません。"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ip": {
+                      "title": "ip",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "message": {
+                      "title": "message",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "形式の誤りで終了する": {
+              "runAfter": {
+                "形式の誤りを応答する": [
+                  "Succeeded",
+                  "Failed",
+                  "Skipped",
+                  "TimedOut"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "取得した内容が IP アドレスではありません。"
+                }
+              }
+            }
+          },
+          "else": {
+            "actions": {}
+          }
+        },
+        "新しい行を追加する": {
+          "runAfter": {
+            "IP アドレスの形式の確認": [
+              "Succeeded"
+            ]
+          },
+          "type": "OpenApiConnection",
+          "inputs": {
+            "host": {
+              "connectionName": "shared_commondataserviceforapps",
+              "operationId": "CreateRecord",
+              "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+            },
+            "parameters": {
+              "entityName": "new_results",
+              "item/new_flownumber": "@triggerBody()?['number']",
+              "item/new_ipaddress": "@outputs('送信元 IP アドレス')"
+            },
+            "authentication": {
+              "type": "Raw",
+              "value": "@json(decodeBase64(triggerOutputs().headers['X-MS-APIM-Tokens']))['$ConnectionKey']"
+            }
+          }
+        },
+        "記録の失敗": {
+          "runAfter": {
+            "新しい行を追加する": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "type": "Scope",
+          "actions": {
+            "追加の失敗を応答する": {
+              "runAfter": {},
+              "type": "Response",
+              "kind": "PowerApp",
+              "inputs": {
+                "statusCode": 400,
+                "body": {
+                  "ip": "",
+                  "message": "結果を Result テーブルに追加できませんでした。"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ip": {
+                      "title": "ip",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "message": {
+                      "title": "message",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "追加の失敗で終了する": {
+              "runAfter": {
+                "追加の失敗を応答する": [
+                  "Succeeded",
+                  "Failed",
+                  "Skipped",
+                  "TimedOut"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "結果を Result テーブルに追加できませんでした。"
+                }
+              }
+            }
+          }
+        },
+        "結果を応答する": {
+          "runAfter": {
+            "新しい行を追加する": [
+              "Succeeded"
+            ]
+          },
+          "type": "Response",
+          "kind": "PowerApp",
+          "inputs": {
+            "statusCode": 200,
+            "body": {
+              "ip": "@outputs('送信元 IP アドレス')",
+              "message": ""
+            },
+            "schema": {
+              "type": "object",
+              "properties": {
+                "ip": {
+                  "title": "ip",
+                  "x-ms-dynamically-added": true,
+                  "type": "string"
+                },
+                "message": {
+                  "title": "message",
+                  "x-ms-dynamically-added": true,
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}
