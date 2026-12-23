@@ -1,0 +1,306 @@
+{
+  "properties": {
+    "connectionReferences": {
+      "shared_commondataserviceforapps": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedcommondataserviceforapps_0c470"
+        },
+        "api": {
+          "name": "shared_commondataserviceforapps"
+        }
+      },
+      "shared_office365": {
+        "runtimeSource": "embedded",
+        "connection": {
+          "connectionReferenceLogicalName": "new_sharedoffice365_checkip"
+        },
+        "api": {
+          "name": "shared_office365"
+        }
+      }
+    },
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$connections": {
+          "defaultValue": {},
+          "type": "Object"
+        },
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        },
+        "CheckIP 間隔 (分) (new_checkip_interval)": {
+          "defaultValue": "2",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_checkip_interval",
+            "description": "調査を実行する間隔。1 以上の整数"
+          }
+        },
+        "CheckIP 1 回の件数 (new_checkip_parallel)": {
+          "defaultValue": "10",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_checkip_parallel",
+            "description": "1 回の実行で並行して調べる件数。1 ～ 50 の整数"
+          }
+        },
+        "CheckIP 上限 (new_checkip_limit)": {
+          "defaultValue": "1000",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_checkip_limit",
+            "description": "Result テーブルの行がこの件数に達したら、フローをオフにする。1 ～ 50000 の整数"
+          }
+        },
+        "CheckIP 管理者のメール (new_checkip_adminmail)": {
+          "defaultValue": "なし",
+          "type": "String",
+          "metadata": {
+            "schemaName": "new_checkip_adminmail",
+            "description": "フローが失敗したときの通知の宛先。「なし」にすると通知しない"
+          }
+        }
+      },
+      "triggers": {
+        "Recurrence": {
+          "type": "Recurrence",
+          "description": "1 分ごとに確認し、環境変数の間隔に一致したときだけ実行する",
+          "recurrence": {
+            "frequency": "Minute",
+            "interval": 1
+          },
+          "conditions": [
+            {
+              "expression": "@equals(mod(div(ticks(utcNow()), 600000000), int(parameters('CheckIP 間隔 (分) (new_checkip_interval)'))), 0)"
+            }
+          ],
+          "runtimeConfiguration": {
+            "concurrency": {
+              "runs": 1
+            }
+          }
+        }
+      },
+      "actions": {
+        "調査の処理": {
+          "runAfter": {},
+          "type": "Scope",
+          "actions": {
+            "行の件数を数える": {
+              "runAfter": {},
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "ListRecords",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "new_results",
+                  "fetchXml": "<fetch aggregate=\"true\"><entity name=\"new_result\"><attribute name=\"new_resultid\" alias=\"count\" aggregate=\"count\" /></entity></fetch>"
+                },
+                "authentication": {
+                  "type": "Raw",
+                  "value": "@json(decodeBase64(triggerOutputs().headers['X-MS-APIM-Tokens']))['$ConnectionKey']"
+                }
+              }
+            },
+            "今回の件数": {
+              "runAfter": {
+                "行の件数を数える": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Compose",
+              "inputs": "@max(0, min(int(parameters('CheckIP 1 回の件数 (new_checkip_parallel)')), sub(int(parameters('CheckIP 上限 (new_checkip_limit)')), int(coalesce(first(outputs('行の件数を数える')?['body/value'])?['count'], 0)))))",
+              "description": "上限までの残りが少ないときは、残りの件数だけ調べる"
+            },
+            "調べる件数があるとき": {
+              "runAfter": {
+                "今回の件数": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "greater": [
+                  "@outputs('今回の件数')",
+                  0
+                ]
+              },
+              "actions": {
+                "番号ごとに調べる": {
+                  "runAfter": {},
+                  "type": "Foreach",
+                  "foreach": "@range(1, outputs('今回の件数'))",
+                  "runtimeConfiguration": {
+                    "concurrency": {
+                      "repetitions": 50
+                    }
+                  },
+                  "actions": {
+                    "CheckIP 1 件の調査": {
+                      "runAfter": {},
+                      "type": "Workflow",
+                      "inputs": {
+                        "host": {
+                          "workflowReferenceName": "3f8a61d2-94b7-4e0c-a5d3-6c1b72e0f948"
+                        },
+                        "body": {
+                          "number": "@items('番号ごとに調べる')"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "上限に達したとき": {
+              "runAfter": {
+                "調べる件数があるとき": [
+                  "Succeeded"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "greaterOrEquals": [
+                  "@add(int(coalesce(first(outputs('行の件数を数える')?['body/value'])?['count'], 0)), outputs('今回の件数'))",
+                  "@int(parameters('CheckIP 上限 (new_checkip_limit)'))"
+                ]
+              },
+              "actions": {
+                "フローをオフにする": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_commondataserviceforapps",
+                      "operationId": "UpdateOnlyRecord",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                    },
+                    "parameters": {
+                      "entityName": "workflows",
+                      "recordId": "@workflow()?['tags']?['xrmWorkflowId']",
+                      "item/statecode": 0,
+                      "item/statuscode": 1
+                    },
+                    "authentication": {
+                      "type": "Raw",
+                      "value": "@json(decodeBase64(triggerOutputs().headers['X-MS-APIM-Tokens']))['$ConnectionKey']"
+                    }
+                  },
+                  "description": "このフローをオフにする。実行中の処理は最後まで続く"
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            }
+          }
+        },
+        "失敗したときの処理": {
+          "runAfter": {
+            "調査の処理": [
+              "Failed",
+              "TimedOut"
+            ]
+          },
+          "type": "Scope",
+          "description": "同じ失敗を繰り返し通知しないように、フローをオフにする",
+          "actions": {
+            "失敗したフローをオフにする": {
+              "runAfter": {},
+              "type": "OpenApiConnection",
+              "inputs": {
+                "host": {
+                  "connectionName": "shared_commondataserviceforapps",
+                  "operationId": "UpdateOnlyRecord",
+                  "apiId": "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps"
+                },
+                "parameters": {
+                  "entityName": "workflows",
+                  "recordId": "@workflow()?['tags']?['xrmWorkflowId']",
+                  "item/statecode": 0,
+                  "item/statuscode": 1
+                },
+                "authentication": {
+                  "type": "Raw",
+                  "value": "@json(decodeBase64(triggerOutputs().headers['X-MS-APIM-Tokens']))['$ConnectionKey']"
+                }
+              },
+              "description": "このフローをオフにする。実行中の処理は最後まで続く"
+            },
+            "通知先の確認": {
+              "runAfter": {
+                "失敗したフローをオフにする": [
+                  "Succeeded",
+                  "Failed",
+                  "Skipped",
+                  "TimedOut"
+                ]
+              },
+              "type": "If",
+              "expression": {
+                "contains": [
+                  "@parameters('CheckIP 管理者のメール (new_checkip_adminmail)')",
+                  "@@"
+                ]
+              },
+              "actions": {
+                "管理者に通知する": {
+                  "runAfter": {},
+                  "type": "OpenApiConnection",
+                  "inputs": {
+                    "host": {
+                      "connectionName": "shared_office365",
+                      "operationId": "SendEmailV2",
+                      "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+                    },
+                    "parameters": {
+                      "emailMessage/To": "@parameters('CheckIP 管理者のメール (new_checkip_adminmail)')",
+                      "emailMessage/Subject": "[CheckIP] フローが失敗したため、停止しました",
+                      "emailMessage/Body": "<p>送信元 IP アドレスの調査に失敗したため、フロー CheckIP をオフにしました。原因を確認してから、フローをオンに戻してください。</p><p><a href=\"https://make.powerautomate.com/environments/@{workflow()?['tags']?['environmentName']}/flows/@{workflow()?['name']}/runs/@{workflow()?['run']?['name']}\">実行の詳細</a></p>"
+                    },
+                    "authentication": {
+                      "type": "Raw",
+                      "value": "@json(decodeBase64(triggerOutputs().headers['X-MS-APIM-Tokens']))['$ConnectionKey']"
+                    }
+                  }
+                }
+              },
+              "else": {
+                "actions": {}
+              }
+            },
+            "失敗で終了する": {
+              "runAfter": {
+                "通知先の確認": [
+                  "Succeeded",
+                  "Failed",
+                  "Skipped",
+                  "TimedOut"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "送信元 IP アドレスの調査に失敗しました。"
+                }
+              }
+            }
+          }
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}

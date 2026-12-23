@@ -1,0 +1,14 @@
+<environmentvariabledefinition schemaname="new_checkip_limit">
+  <defaultvalue>1000</defaultvalue>
+  <description default="Result テーブルの行がこの件数に達したら、フローをオフにする。1 ～ 50000 の整数">
+    <label description="Result テーブルの行がこの件数に達したら、フローをオフにする。1 ～ 50000 の整数" languagecode="1041" />
+  </description>
+  <displayname default="CheckIP 上限">
+    <label description="CheckIP 上限" languagecode="1041" />
+  </displayname>
+  <introducedversion>2.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>
